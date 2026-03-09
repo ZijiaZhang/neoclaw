@@ -20,6 +20,7 @@ import type { NeoClawConfig } from './config.js';
 import { NEOCLAW_HOME } from './config.js';
 import { CronScheduler } from './cron/scheduler.js';
 import { Dispatcher } from './dispatcher.js';
+import { DiscordGateway } from './gateway/discord/gateway.js';
 import { FeishuGateway } from './gateway/feishu/gateway.js';
 import { MemoryManager } from './memory/manager.js';
 import { MemoryStore } from './memory/store.js';
@@ -286,9 +287,18 @@ export class NeoClawDaemon {
       const feishu = new FeishuGateway(this.config.feishu);
       dispatcher.addGateway(feishu);
     } else {
-      log.error('Feishu credentials not configured — gateway not started');
-      throw new Error('Feishu credentials not configured — gateway not started');
+      log.warn('Feishu credentials not configured — Feishu gateway not started');
     }
+
+    // Register Discord gateway if bot token is present
+    if (this.config.discord.botToken) {
+      const discord = new DiscordGateway(this.config.discord);
+      dispatcher.addGateway(discord);
+    } else {
+      log.warn('Discord bot token not configured — Discord gateway not started');
+    }
+
+    // Dispatcher.start() will throw if no gateways were registered
 
     // Wire up restart handler
     dispatcher.onRestart((info) => this._triggerRestart(info));

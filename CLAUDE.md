@@ -30,11 +30,16 @@ src/
 │
 ├── gateway/
 │   ├── types.ts                    # Gateway interface, InboundMessage, ReplyFn, StreamHandler
-│   └── feishu/
-│       ├── gateway.ts              # FeishuGateway (WebSocket, streaming/non-streaming replies)
-│       ├── client.ts               # Feishu SDK client factory
-│       ├── receiver.ts             # Message parsing, dedup, media download
-│       └── sender.ts               # Card JSON 2.0 formatting & sending
+│   ├── feishu/
+│   │   ├── gateway.ts              # FeishuGateway (WebSocket, streaming/non-streaming replies)
+│   │   ├── client.ts               # Feishu SDK client factory
+│   │   ├── receiver.ts             # Message parsing, dedup, media download
+│   │   └── sender.ts               # Card JSON 2.0 formatting & sending
+│   └── discord/
+│       ├── gateway.ts              # DiscordGateway (discord.js, streaming via message editing)
+│       ├── client.ts               # Discord.js client factory
+│       ├── receiver.ts             # Message parsing, dedup, attachment download
+│       └── sender.ts               # Message formatting & sending helpers
 │
 ├── memory/
 │   ├── mcp-server.ts               # Stdio MCP server (memory_read/search/save/list tools)
@@ -156,6 +161,20 @@ The `stream()` method yields `AgentStreamEvent`s: `thinking_delta`, `text_delta`
    - Stats footer uses `markdown` tag (JSON 2.0 does not support `note` tag)
    - Question forms rendered via `buildQuestionFormElements()`
 
+`DiscordGateway` (Discord via discord.js). Handles:
+- Typing indicator while processing (refreshed every 8s)
+- Reply threading (replies to the original message)
+- Error reporting back to the user
+- **Streaming responses** via progressive message editing: message created lazily on first delta, edited at most once per 1s to respect rate limits. When content exceeds Discord's 2000-char limit, follow-up messages are sent automatically
+- **Thinking display**: thinking and tool_use content rendered in Discord spoiler tags (`||...||`)
+- Stats footer rendered as small text (`-# *stats*`)
+- Media attachment download: images, files, audio, video downloaded and passed as `Attachment[]`
+- Reply/reference message fetching: quoted text prepended as `[Replying to: "..."]`
+- In guild channels, the sender's username is prepended to the message text for context
+- `autoReplyChannels`: channels listed in `discord.autoReplyChannels` receive replies without requiring an @mention
+- DM support: responds to direct messages without requiring @mention
+- Thread support: messages in threads get isolated sessions via `threadRootId`
+
 ### Daemon
 
 `daemon.ts`: Self-daemonizes on first launch (forks to background with `NEOCLAW_DAEMON=1` env var, redirects I/O to `~/.neoclaw/logs/neoclaw.log`). Uses PID file (`~/.neoclaw/cache/neoclaw.pid`) with SIGTERM takeover of existing instance (up to 5s grace, then SIGKILL). `/restart` command saves `~/.neoclaw/cache/restart-notify.json` (contains `{ chatId, gatewayKind }`), forks a new process, then aborts the current one; new process waits 5s for gateways to initialize, then delivers restart confirmation via `dispatcher.sendTo()` (retries up to 3 times with 3s delay).
@@ -189,7 +208,7 @@ Three-layer architecture (`src/memory/`) exposed via a built-in stdio MCP server
 
 ## Configuration
 
-Loaded from env vars > `~/.neoclaw/config.json` > defaults. Env var prefix: `NEOCLAW_*` for agent/runtime, `FEISHU_*` for Feishu credentials.
+Loaded from env vars > `~/.neoclaw/config.json` > defaults. Env var prefix: `NEOCLAW_*` for agent/runtime, `FEISHU_*` for Feishu credentials, `DISCORD_*` for Discord credentials.
 
 ```jsonc
 {
@@ -209,6 +228,10 @@ Loaded from env vars > `~/.neoclaw/config.json` > defaults. Env var prefix: `NEO
     "domain": "feishu",             // "feishu", "lark", or custom base URL
     "groupAutoReply": []            // chat IDs for auto-reply without @mention
   },
+  "discord": {
+    "botToken": "",                 // Discord bot token
+    "autoReplyChannels": []         // channel IDs for auto-reply without @mention
+  },
   "mcpServers": {                   // MCP servers exposed to agents (hot-reloaded)
     "server-name": {
       "type": "stdio",              // "stdio" | "http" | "sse"
@@ -223,7 +246,7 @@ Loaded from env vars > `~/.neoclaw/config.json` > defaults. Env var prefix: `NEO
 }
 ```
 
-**Env var overrides**: `NEOCLAW_AGENT_TYPE`, `NEOCLAW_MODEL`, `NEOCLAW_SUMMARY_MODEL`, `NEOCLAW_SYSTEM_PROMPT`, `NEOCLAW_ALLOWED_TOOLS`, `NEOCLAW_TIMEOUT_SECS`, `NEOCLAW_LOG_LEVEL`, `NEOCLAW_WORKSPACES_DIR`, `NEOCLAW_SKILLS_DIR`, `NEOCLAW_CONFIG` (config file path), `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, `FEISHU_VERIFICATION_TOKEN`, `FEISHU_ENCRYPT_KEY`, `FEISHU_DOMAIN`, `FEISHU_GROUP_AUTO_REPLY`.
+**Env var overrides**: `NEOCLAW_AGENT_TYPE`, `NEOCLAW_MODEL`, `NEOCLAW_SUMMARY_MODEL`, `NEOCLAW_SYSTEM_PROMPT`, `NEOCLAW_ALLOWED_TOOLS`, `NEOCLAW_TIMEOUT_SECS`, `NEOCLAW_LOG_LEVEL`, `NEOCLAW_WORKSPACES_DIR`, `NEOCLAW_SKILLS_DIR`, `NEOCLAW_CONFIG` (config file path), `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, `FEISHU_VERIFICATION_TOKEN`, `FEISHU_ENCRYPT_KEY`, `FEISHU_DOMAIN`, `FEISHU_GROUP_AUTO_REPLY`, `DISCORD_BOT_TOKEN`, `DISCORD_AUTO_REPLY_CHANNELS`.
 
 ## Conventions
 
@@ -234,5 +257,5 @@ Loaded from env vars > `~/.neoclaw/config.json` > defaults. Env var prefix: `NEO
 - `Bun.spawn()` for subprocesses; `Bun.sleepSync()` only in daemon takeover loop
 - Per-conversation `Mutex` (FIFO) for serial message processing — prevents race conditions
 - Session IDs flushed to disk via debounced writer (2s coalesce)
-- Dependencies: `@larksuiteoapi/node-sdk` (Feishu API), `@modelcontextprotocol/sdk` (MCP server)
+- Dependencies: `@larksuiteoapi/node-sdk` (Feishu API), `discord.js` (Discord API), `@modelcontextprotocol/sdk` (MCP server)
 - ESLint + Prettier for linting/formatting

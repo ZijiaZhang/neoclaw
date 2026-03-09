@@ -42,6 +42,16 @@ export interface FeishuConfig {
   groupAutoReply?: string[];
 }
 
+export interface DiscordConfig {
+  /** Discord bot token. */
+  botToken: string;
+  /**
+   * Channel IDs that the bot should reply to without being mentioned.
+   * Similar to Feishu's groupAutoReply.
+   */
+  autoReplyChannels?: string[];
+}
+
 export interface McpServerConfig {
   type: 'stdio' | 'http' | 'sse';
   command?: string;
@@ -54,6 +64,7 @@ export interface McpServerConfig {
 export interface NeoClawConfig {
   agent: AgentConfig;
   feishu: FeishuConfig;
+  discord: DiscordConfig;
   /** MCP servers to expose to agents. Keyed by server name. */
   mcpServers?: Record<string, McpServerConfig>;
   /** Directory for agent workspaces. Default: ~/.neoclaw/workspaces. */
@@ -113,6 +124,10 @@ export const DEFAULTS: NeoClawConfig = {
     domain: 'feishu',
     groupAutoReply: [],
   },
+  discord: {
+    botToken: '',
+    autoReplyChannels: [],
+  },
   mcpServers: {},
   skillsDir: join(NEOCLAW_HOME, 'skills'),
   workspacesDir: join(NEOCLAW_HOME, 'workspaces'),
@@ -171,6 +186,14 @@ export function loadConfig(): NeoClawConfig {
       encryptKey: opt('FEISHU_ENCRYPT_KEY', file.feishu?.encryptKey),
       domain: str('FEISHU_DOMAIN', file.feishu?.domain, 'feishu'),
       groupAutoReply: arr('FEISHU_GROUP_AUTO_REPLY', file.feishu?.groupAutoReply, []),
+    },
+    discord: {
+      botToken: str('DISCORD_BOT_TOKEN', file.discord?.botToken, ''),
+      autoReplyChannels: arr(
+        'DISCORD_AUTO_REPLY_CHANNELS',
+        file.discord?.autoReplyChannels,
+        []
+      ),
     },
     mcpServers: file.mcpServers ?? {},
     workspacesDir: str(
